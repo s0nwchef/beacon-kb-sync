@@ -19,7 +19,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--dry-run",
         action="store_true",
-        help="Run scrape + delta detection without calling OpenAI",
+        help="Run scrape + delta detection without calling Gemini",
     )
     parser.add_argument(
         "--max-articles",
@@ -46,7 +46,7 @@ def main(argv: list[str] | None = None) -> int:
     updated: list[dict] = []
     skipped: list[dict] = []
     result: dict = {
-        "vector_store_id": settings.openai_vector_store_id,
+        "vector_store_id": settings.gemini_store_name,
         "files_embedded": 0,
         "chunks_embedded": 0,
         "errors": [],

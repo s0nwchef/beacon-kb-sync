@@ -19,7 +19,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: state/manifest.json
-          key: beacon-kb-sync-state-${{ github.run_id }}
+          key: beacon-kb-sync-state-${{ github.sha }}-${{ github.run_id }}
           restore-keys: |
             beacon-kb-sync-state-
 
@@ -28,18 +28,18 @@ jobs:
 
       - name: Run sync
         env:
-          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
-          OPENAI_VECTOR_STORE_ID: ${{ vars.OPENAI_VECTOR_STORE_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_FILE_SEARCH_STORE_NAME: ${{ vars.GEMINI_FILE_SEARCH_STORE_NAME }}
         run: |
           set -euo pipefail
           mkdir -p state data logs
-          if [ -z "$OPENAI_API_KEY" ]; then
-            echo "ERROR: OPENAI_API_KEY secret is not set." >&2
+          if [ -z "$GEMINI_API_KEY" ]; then
+            echo "ERROR: GEMINI_API_KEY secret is not set." >&2
             exit 1
           fi
           docker run --rm \
-            -e OPENAI_API_KEY="$OPENAI_API_KEY" \
-            -e OPENAI_VECTOR_STORE_ID="$OPENAI_VECTOR_STORE_ID" \
+            -e GEMINI_API_KEY="$GEMINI_API_KEY" \
+            -e GEMINI_FILE_SEARCH_STORE_NAME="$GEMINI_FILE_SEARCH_STORE_NAME" \
             -e DRY_RUN=false \
             -v "$PWD/state:/app/state" \
             -v "$PWD/data:/app/data" \

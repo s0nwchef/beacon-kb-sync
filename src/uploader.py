@@ -1,8 +1,11 @@
-"""OpenAI Vector Store uploader (SDK v1+) with dry-run support."""
+"""Gemini File Search Store uploader with dry-run support."""
 
 from __future__ import annotations
 
 import math
+import os
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -16,7 +19,7 @@ def estimate_chunks(
     """Estimate chunk count: `ceil(tokens / (size - overlap))`.
 
     Uses a rough ~4 chars/token heuristic so logs always report chunks even
-    without calling OpenAI.
+    without calling Gemini.
     """
     if not text:
         return 0
@@ -27,26 +30,27 @@ def estimate_chunks(
     return max(1, math.ceil(tokens / stride))
 
 
-def _resolve_vector_store(client, settings: Settings) -> str:
-    """Return an existing vector store ID or create/find by name."""
-    if settings.openai_vector_store_id:
-        return settings.openai_vector_store_id
+def _resolve_store(client, settings: Settings) -> str:
+    """Return an existing Gemini File Search Store name or create it."""
+    if settings.gemini_store_name:
+        return settings.gemini_store_name
 
-    name = settings.openai_vector_store_name or "beacon-kb-store"
+    display_name = settings.gemini_store_display_name or "beacon-kb-store"
     try:
-        listing = client.vector_stores.list(limit=100)
-        for store in listing.data:
-            if getattr(store, "name", None) == name:
-                return store.id
+        listing = client.file_search_stores.list()
+        stores = getattr(listing, "data", None)
+        if stores is None:
+            stores = listing
+        for store in stores:
+            if getattr(store, "display_name", None) == display_name:
+                return store.name
     except Exception:
         pass
 
-    created = client.vector_stores.create(name=name)
-    return created.id
-
-
-def _open_file(path: Path) -> bytes:
-    return path.read_bytes()
+    created = client.file_search_stores.create(
+        config={"display_name": display_name}
+    )
+    return created.name
 
 
 def sync_to_vector_store(
@@ -56,10 +60,10 @@ def sync_to_vector_store(
     settings: Settings,
     client=None,
 ) -> dict:
-    """Upload added/updated articles to the OpenAI Vector Store.
+    """Upload added/updated articles to the Gemini File Search Store.
 
     Returns `{"vector_store_id", "files_embedded", "chunks_embedded",
-    "errors", "manifest"}`. Makes zero OpenAI calls when
+    "errors", "manifest"}`. Makes zero Gemini calls when
     `settings.dry_run` is True.
     """
     new_manifest: dict[str, dict] = {key: dict(value) for key, value in manifest.items()}
@@ -74,23 +78,24 @@ def sync_to_vector_store(
     if settings.dry_run:
         for article, _is_update in to_upload:
             content = article.get("markdown") or article.get("body") or ""
-            chunks_embedded += estimate_chunks(
+            article_id = str(article.get("id"))
+            chunk_count = estimate_chunks(
                 content, settings.chunk_size_tokens, settings.chunk_overlap_tokens
             )
-            article_id = str(article.get("id"))
+            chunks_embedded += chunk_count
+            old_entry = manifest.get(article_id) or {}
             new_manifest[article_id] = {
                 "slug": article.get("slug"),
                 "html_url": article.get("html_url"),
                 "updated_at": article.get("updated_at"),
                 "content_hash": compute_hash(content),
-                "openai_file_id": (manifest.get(article_id) or {}).get("openai_file_id"),
-                "chunk_count": estimate_chunks(
-                    content, settings.chunk_size_tokens, settings.chunk_overlap_tokens
-                ),
+                "remote_file_id": old_entry.get("remote_file_id")
+                or old_entry.get("openai_file_id"),
+                "chunk_count": chunk_count,
                 "last_synced_at": datetime.now(timezone.utc).isoformat(),
             }
         return {
-            "vector_store_id": settings.openai_vector_store_id,
+            "vector_store_id": settings.gemini_store_name,
             "files_embedded": 0,
             "chunks_embedded": chunks_embedded,
             "errors": errors,
@@ -98,100 +103,117 @@ def sync_to_vector_store(
         }
 
     if client is None:
-        from openai import OpenAI
+        from google import genai
 
-        if not settings.openai_api_key:
-            message = "OPENAI_API_KEY/API_KEY is not set and dry_run is false"
+        if not settings.gemini_api_key:
+            message = "GEMINI_API_KEY/GOOGLE_API_KEY/API_KEY is not set and dry_run is false"
             errors.append(message)
             return {
-                "vector_store_id": settings.openai_vector_store_id,
+                "vector_store_id": settings.gemini_store_name,
                 "files_embedded": 0,
                 "chunks_embedded": 0,
                 "errors": errors,
                 "manifest": new_manifest,
             }
-        client = OpenAI(api_key=settings.openai_api_key)
-
-    chunking_strategy = {
-        "type": "static",
-        "static": {
-            "max_chunk_size_tokens": settings.chunk_size_tokens,
-            "chunk_overlap_tokens": settings.chunk_overlap_tokens,
-        },
-    }
+        client = genai.Client(api_key=settings.gemini_api_key)
 
     try:
-        vector_store_id = _resolve_vector_store(client, settings)
+        store_name = _resolve_store(client, settings)
     except Exception as exc:  # noqa: BLE001 - surface as run error
-        errors.append(f"Failed to resolve vector store: {exc}")
+        errors.append(f"Failed to resolve File Search Store: {exc}")
         return {
-            "vector_store_id": settings.openai_vector_store_id,
+            "vector_store_id": settings.gemini_store_name,
             "files_embedded": 0,
             "chunks_embedded": 0,
             "errors": errors,
             "manifest": new_manifest,
         }
 
+    delay = float(os.getenv("UPLOAD_DELAY_SECONDS", "0.0"))
+    uploaded_count = 0
     for article, is_update in to_upload:
         article_id = str(article.get("id"))
         content = article.get("markdown") or article.get("body") or ""
-        old_file_id = (manifest.get(article_id) or {}).get("openai_file_id")
-        path_value = article.get("path")
+        slug = article.get("slug") or article_id
+        temp_path: Path | None = None
         try:
-            if path_value:
-                file_obj = _open_file(Path(path_value))
-                uploaded = client.files.create(
-                    file=(f"{article.get('slug') or article_id}.md", file_obj),
-                    purpose="assistants",
+            path_value = article.get("path")
+            file_path = Path(path_value).expanduser() if path_value else None
+            if file_path is None or not file_path.is_file():
+                temp = tempfile.NamedTemporaryFile(
+                    mode="w", suffix=".md", encoding="utf-8", delete=False
                 )
-            else:
-                uploaded = client.files.create(
-                    file=(f"{article.get('slug') or article_id}.md", content.encode("utf-8")),
-                    purpose="assistants",
-                )
-            file_id = uploaded.id
-            attached = client.vector_stores.files.create_and_poll(
-                vector_store_id=vector_store_id,
-                file_id=file_id,
-                chunking_strategy=chunking_strategy,
+                temp.write(content)
+                temp.close()
+                temp_path = Path(temp.name)
+                file_path = temp_path
+
+            operation = client.file_search_stores.upload_to_file_search_store(
+                file=str(file_path),
+                file_search_store_name=store_name,
+                config={
+                    "display_name": f"{slug}.md",
+                    "chunking_config": {
+                        "white_space_config": {
+                            "max_tokens_per_chunk": settings.chunk_size_tokens,
+                            "max_overlap_tokens": settings.chunk_overlap_tokens,
+                        }
+                    },
+                },
             )
-            if getattr(attached, "status", "completed") not in ("completed", None):
-                raise RuntimeError(
-                    f"vector store attachment status is {attached.status}"
-                )
+            while not getattr(operation, "done", True):
+                time.sleep(2)
+                operation = client.operations.get(operation)
+
+            operation_error = getattr(operation, "error", None)
+            if operation_error:
+                errors.append(f"{article_id}: {operation_error}")
+                continue
         except Exception as exc:  # noqa: BLE001
             errors.append(f"{article_id}: {exc}")
             continue
+        finally:
+            if temp_path is not None:
+                try:
+                    temp_path.unlink()
+                except OSError:
+                    pass
 
-        if is_update and old_file_id and old_file_id != file_id:
-            try:
-                client.vector_stores.files.delete(
-                    vector_store_id=vector_store_id, file_id=old_file_id
-                )
-            except Exception:
-                pass
-            try:
-                client.files.delete(file_id=old_file_id)
-            except Exception:
-                pass
+        if is_update:
+            old_entry = manifest.get(article_id) or {}
+            old_doc = old_entry.get("remote_file_id") or old_entry.get("openai_file_id")
+            if old_doc:
+                try:
+                    client.file_search_stores.documents.delete(
+                        name=old_doc, config={"force": True}
+                    )
+                except Exception:
+                    pass
 
+        response = getattr(operation, "response", None)
+        remote_file_id = getattr(response, "document_name", None)
         estimated = estimate_chunks(
             content, settings.chunk_size_tokens, settings.chunk_overlap_tokens
         )
         chunks_embedded += estimated
         files_embedded += 1
+        uploaded_count += 1
         new_manifest[article_id] = {
             "slug": article.get("slug"),
             "html_url": article.get("html_url"),
             "updated_at": article.get("updated_at"),
             "content_hash": compute_hash(content),
-            "openai_file_id": file_id,
+            "remote_file_id": remote_file_id,
             "chunk_count": estimated,
             "last_synced_at": datetime.now(timezone.utc).isoformat(),
         }
 
+        if delay > 0 and uploaded_count > 0:
+            if uploaded_count < len(to_upload):
+                time.sleep(delay)
+
     return {
-        "vector_store_id": vector_store_id,
+        "vector_store_id": store_name,
         "files_embedded": files_embedded,
         "chunks_embedded": chunks_embedded,
         "errors": errors,

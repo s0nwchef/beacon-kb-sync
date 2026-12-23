@@ -1,6 +1,6 @@
 requests
 beautifulsoup4
 markdownify
-openai>=1.66.0
+google-genai>=1.0.0
 python-dotenv
 pytest
