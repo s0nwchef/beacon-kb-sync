@@ -23,7 +23,7 @@ docker run --rm -e API_KEY=... beacon-kb-sync
 
 ## Chunking and logs
 
-Gemini File Search uses `CHUNK_SIZE_TOKENS=800` and `CHUNK_OVERLAP_TOKENS=200`. Set `GEMINI_STORE_DISPLAY_NAME=beacon-kb-store` to find or create the store; `GEMINI_MODEL=gemini-2.5-flash` selects the model. Logs include estimated chunk counts, `added`, `updated`, and `skipped` article counts.
+Gemini File Search uses `CHUNK_SIZE_TOKENS=400` and `CHUNK_OVERLAP_TOKENS=80` (within Gemini's 512-token limit). Set `GEMINI_STORE_DISPLAY_NAME=beacon-kb-store` to find or create the store; `GEMINI_MODEL=gemini-3.5-flash-lite` selects the model. Logs include estimated chunk counts, `added`, `updated`, and `skipped` article counts.
 
 ## OptiBot System Prompt
 

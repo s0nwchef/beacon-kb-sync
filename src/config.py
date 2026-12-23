@@ -31,15 +31,15 @@ class Settings:
     gemini_api_key: str | None = None
     gemini_store_name: str | None = None
     gemini_store_display_name: str = "beacon-kb-store"
-    gemini_model: str = "gemini-2.5-flash"
+    gemini_model: str = "gemini-3.5-flash-lite"
     max_articles: int = 50
     include_query: str = "youtube"
     output_dir: Path = Path("data/articles")
     state_file: Path = Path("state/manifest.json")
     log_file: Path = Path("logs/last_run.json")
     dry_run: bool = False
-    chunk_size_tokens: int = 800
-    chunk_overlap_tokens: int = 200
+    chunk_size_tokens: int = 400
+    chunk_overlap_tokens: int = 80
     zendesk_base_url: str = "https://support.optisigns.com"
 
     @property
@@ -65,22 +65,22 @@ class Settings:
         store_display_name = (
             os.getenv("GEMINI_STORE_DISPLAY_NAME") or "beacon-kb-store"
         ).strip() or "beacon-kb-store"
-        gemini_model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
+        gemini_model = (os.getenv("GEMINI_MODEL") or "gemini-3.5-flash-lite").strip()
         include_query = (os.getenv("INCLUDE_QUERY") or "youtube").strip()
 
         return cls(
             gemini_api_key=api_key,
             gemini_store_name=store_name,
             gemini_store_display_name=store_display_name,
-            gemini_model=gemini_model or "gemini-2.5-flash",
+            gemini_model=gemini_model or "gemini-3.5-flash-lite",
             max_articles=max(0, _get_int("MAX_ARTICLES", 50)),
             include_query=include_query,
             output_dir=Path(os.getenv("OUTPUT_DIR") or "data/articles"),
             state_file=Path(os.getenv("STATE_FILE") or "state/manifest.json"),
             log_file=Path(os.getenv("LOG_FILE") or "logs/last_run.json"),
             dry_run=_get_bool("DRY_RUN", False),
-            chunk_size_tokens=_get_int("CHUNK_SIZE_TOKENS", 800),
-            chunk_overlap_tokens=_get_int("CHUNK_OVERLAP_TOKENS", 200),
+            chunk_size_tokens=_get_int("CHUNK_SIZE_TOKENS", 400),
+            chunk_overlap_tokens=_get_int("CHUNK_OVERLAP_TOKENS", 80),
             zendesk_base_url=(
                 os.getenv("ZENDESK_BASE_URL") or "https://support.optisigns.com"
             ).strip().rstrip("/")
