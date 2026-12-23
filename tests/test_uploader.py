@@ -14,7 +14,7 @@ def test_dry_run_makes_no_client_calls():
     client = MagicMock()
     settings = SimpleNamespace(
         dry_run=True,
-        openai_vector_store_id=None,
+        gemini_store_name=None,
         chunk_size_tokens=800,
         chunk_overlap_tokens=200,
     )
@@ -24,59 +24,64 @@ def test_dry_run_makes_no_client_calls():
     assert result["chunks_embedded"] == 0
 
 
-def test_uploads_only_delta_uses_static_chunks_and_cleans_replaced_file():
+def test_uploads_only_delta_with_chunking_config_and_cleans_old_doc():
     client = MagicMock()
-    client.vector_stores.list.return_value = SimpleNamespace(data=[SimpleNamespace(id="vs_1", name="kb")])
-    client.files.create.side_effect = [
-        SimpleNamespace(id="file_1"),
-        SimpleNamespace(id="file_2"),
-    ]
-    client.vector_stores.files.create_and_poll.return_value = SimpleNamespace(
-        id="attached", status="completed"
+    client.file_search_stores.list.return_value = SimpleNamespace(
+        data=[SimpleNamespace(name="fileSearchStores/kb", display_name="kb")]
     )
+    client.file_search_stores.upload_to_file_search_store.side_effect = [
+        SimpleNamespace(done=True, response=SimpleNamespace(document_name="doc_1")),
+        SimpleNamespace(done=True, response=SimpleNamespace(document_name="doc_2")),
+    ]
     settings = SimpleNamespace(
         dry_run=False,
-        openai_api_key="test",
-        openai_vector_store_id="vs_1",
-        openai_vector_store_name="kb",
+        gemini_api_key="test",
+        gemini_store_name=None,
+        gemini_store_display_name="kb",
         chunk_size_tokens=800,
         chunk_overlap_tokens=200,
     )
     added = [{"id": "1", "slug": "one", "markdown": "one body"}]
     updated = [{"id": "2", "slug": "two", "markdown": "two body"}]
-    manifest = {"2": {"openai_file_id": "file_old"}}
+    manifest = {"2": {"remote_file_id": "doc_old"}}
 
     result = sync_to_vector_store(added, updated, manifest, settings, client=client)
 
-    assert client.files.create.call_count == 2
-    assert client.vector_stores.files.create_and_poll.call_count == 2
-    for call in client.vector_stores.files.create_and_poll.call_args_list:
-        assert call.kwargs["chunking_strategy"] == {
-            "type": "static",
-            "static": {"max_chunk_size_tokens": 800, "chunk_overlap_tokens": 200},
+    assert client.file_search_stores.upload_to_file_search_store.call_count == 2
+    for call in client.file_search_stores.upload_to_file_search_store.call_args_list:
+        assert call.kwargs["file_search_store_name"] == "fileSearchStores/kb"
+        assert call.kwargs["config"]["chunking_config"] == {
+            "white_space_config": {
+                "max_tokens_per_chunk": 800,
+                "max_overlap_tokens": 200,
+            }
         }
-    client.files.delete.assert_called_once_with(file_id="file_old")
+    client.file_search_stores.documents.delete.assert_called_once_with(
+        name="doc_old", config={"force": True}
+    )
     assert result["files_embedded"] == 2
     assert result["chunks_embedded"] >= 2
-    assert result["manifest"]["1"]["openai_file_id"] == "file_1"
-    assert result["manifest"]["2"]["openai_file_id"] == "file_2"
+    assert result["manifest"]["1"]["remote_file_id"] == "doc_1"
+    assert result["manifest"]["2"]["remote_file_id"] == "doc_2"
 
 
-def test_failed_attachment_records_error_without_updating_manifest():
+def test_failed_operation_records_error_without_updating_manifest():
     client = MagicMock()
-    client.files.create.return_value = SimpleNamespace(id="file_failed")
-    client.vector_stores.files.create_and_poll.return_value = SimpleNamespace(
-        id="attached", status="failed"
+    client.file_search_stores.list.return_value = SimpleNamespace(data=[
+        SimpleNamespace(name="fileSearchStores/kb", display_name="kb")
+    ])
+    client.file_search_stores.upload_to_file_search_store.return_value = SimpleNamespace(
+        done=True, error=SimpleNamespace(message="upload failed")
     )
     settings = SimpleNamespace(
         dry_run=False,
-        openai_api_key="test",
-        openai_vector_store_id="vs_1",
-        openai_vector_store_name="kb",
+        gemini_api_key="test",
+        gemini_store_name="fileSearchStores/kb",
+        gemini_store_display_name="kb",
         chunk_size_tokens=800,
         chunk_overlap_tokens=200,
     )
-    manifest = {"1": {"openai_file_id": "old_file"}}
+    manifest = {"1": {"remote_file_id": "old_doc"}}
     added = [{"id": "1", "slug": "one", "markdown": "one body"}]
 
     result = sync_to_vector_store(added, [], manifest, settings, client=client)

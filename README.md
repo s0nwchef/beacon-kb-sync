@@ -1,6 +1,6 @@
 # beacon-kb-sync
 
-Scrapes the OptiSigns help center into clean Markdown and incrementally syncs it to an OpenAI Vector Store with a persistent delta manifest.
+Scrapes the help center into clean Markdown and incrementally syncs it to a Google Gemini File Search Store with a persistent delta manifest.
 
 ## Setup and run
 
@@ -11,7 +11,7 @@ cp .env.sample .env
 python main.py --dry-run
 ```
 
-For a live OpenAI run, set `OPENAI_API_KEY` (or alias `API_KEY`) and `DRY_RUN=false`, then run `python main.py`.
+For a live Gemini run, set `GEMINI_API_KEY` (aliases: `GOOGLE_API_KEY` or `API_KEY`), optionally set `GEMINI_FILE_SEARCH_STORE_NAME`, and set `DRY_RUN=false`, then run `python main.py`.
 
 ## Docker
 
@@ -23,7 +23,7 @@ docker run --rm -e API_KEY=... beacon-kb-sync
 
 ## Chunking and logs
 
-The Vector Store uses static chunking with 800 max tokens per chunk and 200 tokens of overlap. Logs record local estimated chunk counts and OpenAI `file_counts` reported totals, alongside `added`, `updated`, and `skipped` article counts.
+Gemini File Search uses `CHUNK_SIZE_TOKENS=800` and `CHUNK_OVERLAP_TOKENS=200`. Set `GEMINI_STORE_DISPLAY_NAME=beacon-kb-store` to find or create the store; `GEMINI_MODEL=gemini-2.5-flash` selects the model. Logs include estimated chunk counts, `added`, `updated`, and `skipped` article counts.
 
 ## OptiBot System Prompt
 

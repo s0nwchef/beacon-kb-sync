@@ -28,9 +28,10 @@ def _get_int(name: str, default: int) -> int:
 class Settings:
     """Runtime settings loaded from environment variables (and `.env`)."""
 
-    openai_api_key: str | None = None
-    openai_vector_store_id: str | None = None
-    openai_vector_store_name: str = "beacon-kb-store"
+    gemini_api_key: str | None = None
+    gemini_store_name: str | None = None
+    gemini_store_display_name: str = "beacon-kb-store"
+    gemini_model: str = "gemini-2.5-flash"
     max_articles: int = 50
     include_query: str = "youtube"
     output_dir: Path = Path("data/articles")
@@ -54,17 +55,24 @@ class Settings:
         except ImportError:
             pass
 
-        api_key = (os.getenv("OPENAI_API_KEY") or os.getenv("API_KEY") or "").strip() or None
-        vector_store_id = (os.getenv("OPENAI_VECTOR_STORE_ID") or "").strip() or None
-        vector_store_name = (
-            os.getenv("OPENAI_VECTOR_STORE_NAME") or "beacon-kb-store"
+        api_key = (
+            os.getenv("GEMINI_API_KEY")
+            or os.getenv("GOOGLE_API_KEY")
+            or os.getenv("API_KEY")
+            or ""
+        ).strip() or None
+        store_name = (os.getenv("GEMINI_FILE_SEARCH_STORE_NAME") or "").strip() or None
+        store_display_name = (
+            os.getenv("GEMINI_STORE_DISPLAY_NAME") or "beacon-kb-store"
         ).strip() or "beacon-kb-store"
+        gemini_model = (os.getenv("GEMINI_MODEL") or "gemini-2.5-flash").strip()
         include_query = (os.getenv("INCLUDE_QUERY") or "youtube").strip()
 
         return cls(
-            openai_api_key=api_key,
-            openai_vector_store_id=vector_store_id,
-            openai_vector_store_name=vector_store_name,
+            gemini_api_key=api_key,
+            gemini_store_name=store_name,
+            gemini_store_display_name=store_display_name,
+            gemini_model=gemini_model or "gemini-2.5-flash",
             max_articles=max(0, _get_int("MAX_ARTICLES", 50)),
             include_query=include_query,
             output_dir=Path(os.getenv("OUTPUT_DIR") or "data/articles"),
