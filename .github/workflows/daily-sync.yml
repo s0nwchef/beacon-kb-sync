@@ -1,0 +1,55 @@
+name: Daily Beacon KB Sync
+
+on:
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Restore sync state
+        uses: actions/cache@v4
+        with:
+          path: state/manifest.json
+          key: beacon-kb-sync-state-${{ github.run_id }}
+          restore-keys: |
+            beacon-kb-sync-state-
+
+      - name: Build Docker image
+        run: docker build -t beacon-kb-sync:latest .
+
+      - name: Run sync
+        env:
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_VECTOR_STORE_ID: ${{ vars.OPENAI_VECTOR_STORE_ID }}
+        run: |
+          set -euo pipefail
+          mkdir -p state data logs
+          if [ -z "$OPENAI_API_KEY" ]; then
+            echo "ERROR: OPENAI_API_KEY secret is not set." >&2
+            exit 1
+          fi
+          docker run --rm \
+            -e OPENAI_API_KEY="$OPENAI_API_KEY" \
+            -e OPENAI_VECTOR_STORE_ID="$OPENAI_VECTOR_STORE_ID" \
+            -e DRY_RUN=false \
+            -v "$PWD/state:/app/state" \
+            -v "$PWD/data:/app/data" \
+            -v "$PWD/logs:/app/logs" \
+            beacon-kb-sync:latest 2>&1 | tee logs/run.log
+
+      - name: Upload run logs
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: beacon-kb-sync-logs
+          path: logs/
+          retention-days: 30

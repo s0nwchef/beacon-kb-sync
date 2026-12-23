@@ -1,0 +1,6 @@
+requests
+beautifulsoup4
+markdownify
+openai>=1.66.0
+python-dotenv
+pytest
