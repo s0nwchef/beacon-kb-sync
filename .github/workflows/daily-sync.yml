@@ -40,6 +40,7 @@ jobs:
           docker run --rm \
             -e GEMINI_API_KEY="$GEMINI_API_KEY" \
             -e GEMINI_FILE_SEARCH_STORE_NAME="$GEMINI_FILE_SEARCH_STORE_NAME" \
+            -e MAX_ARTICLES=35 \
             -e DRY_RUN=false \
             -v "$PWD/state:/app/state" \
             -v "$PWD/data:/app/data" \
