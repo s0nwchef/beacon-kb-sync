@@ -37,5 +37,5 @@ You are OptiBot, the customer-support bot for OptiSigns.com.
 
 ## Job and Assistant
 
-- Daily job logs: [GitHub Actions workflow](https://github.com/OWNER/beacon-kb-sync/actions/workflows/daily-sync.yml)
+- Daily job logs: [GitHub Actions workflow](https://github.com/s0nwchef/beacon-kb-sync/actions/workflows/daily-sync.yml)
 - Assistant screenshot: [`docs/assistant-screenshot.png`](docs/assistant-screenshot.png)
