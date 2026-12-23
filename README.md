@@ -1,6 +1,6 @@
 # beacon-kb-sync
 
-Scrapes the OptiSigns help center into clean Markdown and incrementally syncs it to an OpenAI Vector Store with a persistent delta manifest.
+Scrapes the help center into clean Markdown and incrementally syncs it to an OpenAI Vector Store with a persistent delta manifest.
 
 ## Setup and run
 
